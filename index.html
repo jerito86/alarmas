@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Alarmas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Alarmas">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icono.png">
+<link rel="icon" href="icono.png">
+<link rel="manifest" href="manifest.json">
+<style>
+:root { --naranja:#ff9f0a; --verde:#30d158; --rojo:#ff453a; --gris:#98989f; --linea:#38383a; --hoja:#1c1c1e; --celda:#2c2c2e; color-scheme:dark; }
+* { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+html, body { height:100%; background:#000; color:#fff; font:17px/1.3 -apple-system, system-ui, sans-serif; overscroll-behavior:none; }
+body { -webkit-user-select:none; user-select:none; -webkit-text-size-adjust:100%; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; text-align:inherit; cursor:pointer; }
+[hidden] { display:none !important; }
+.naranja { color:var(--naranja); }
+
+#lista { min-height:100%; padding:env(safe-area-inset-top) 0 calc(110px + env(safe-area-inset-bottom)); }
+.barra { position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; height:44px; padding:0 16px; background:#000; padding-top:0; }
+.barra button { min-width:44px; min-height:44px; }
+.barra .mas { font-size:32px; font-weight:300; line-height:1; text-align:right; }
+h1 { font-size:34px; font-weight:700; letter-spacing:.3px; padding:4px 16px 8px; }
+.vacio { color:var(--gris); text-align:center; font-size:22px; padding-top:38vh; }
+.fila { position:relative; display:flex; align-items:center; margin-left:16px; padding:6px 16px 9px 0; border-bottom:.5px solid var(--linea); }
+.fila:first-child { border-top:.5px solid var(--linea); }
+.fila .datos { flex:1; min-width:0; }
+.fila .hora { font-size:58px; font-weight:300; line-height:1.08; letter-spacing:-1px; font-variant-numeric:proportional-nums; }
+.fila .hora small { font-size:28px; letter-spacing:0; margin-left:2px; }
+.fila .detalle { font-size:15px; overflow-wrap:anywhere; }
+.fila.apagada { color:var(--gris); }
+.quitar { width:0; overflow:hidden; opacity:0; transition:.25s; flex:none; }
+.quitar i { display:block; width:22px; height:22px; border-radius:50%; background:var(--rojo); position:relative; }
+.quitar i::after { content:""; position:absolute; left:5px; right:5px; top:10px; height:2px; background:#fff; }
+.editando .quitar { width:36px; opacity:1; }
+.flecha { color:#5a5a5e; font-size:22px; }
+.interruptor { flex:none; width:51px; height:31px; border-radius:16px; background:#39393d; position:relative; transition:background .2s; }
+.interruptor::after { content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%; background:#fff; transition:transform .2s; box-shadow:0 2px 5px #0005; }
+.interruptor[aria-checked=true] { background:var(--verde); }
+.interruptor[aria-checked=true]::after { transform:translateX(20px); }
+
+.abajo { position:fixed; inset:auto 0 0; z-index:3; padding:10px 16px calc(14px + env(safe-area-inset-bottom)); background:linear-gradient(#0000, #000 30%); text-align:center; }
+.boton { display:block; width:100%; padding:14px; border-radius:14px; background:var(--naranja); color:#000; font-weight:600; text-align:center; }
+.enlace { color:var(--gris); font-size:15px; min-height:44px; }
+
+.hoja { position:fixed; inset:0; z-index:10; background:var(--hoja); border-radius:12px 12px 0 0; top:calc(env(safe-area-inset-top) + 10px); transform:translateY(105%); visibility:hidden; transition:transform .38s cubic-bezier(.32,.72,0,1), visibility 0s .38s; display:flex; flex-direction:column; overflow:hidden; }
+.hoja.abierta { transform:none; visibility:visible; transition:transform .38s cubic-bezier(.32,.72,0,1); }
+.hoja header { flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; height:56px; padding:0 16px; }
+.hoja header button { min-height:44px; }
+.hoja header button:last-child { justify-self:end; font-weight:600; }
+.hoja header b { font-weight:600; }
+.hoja header button:disabled { color:#5a5a5e; }
+.cuerpo { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:0 16px calc(30px + env(safe-area-inset-bottom)); }
+.grupo { background:var(--celda); border-radius:10px; margin-top:20px; overflow:hidden; }
+.celda { display:flex; align-items:center; gap:10px; width:100%; min-height:46px; padding:6px 16px; position:relative; }
+.celda + .celda::before { content:""; position:absolute; top:0; left:16px; right:0; border-top:.5px solid #48484a; }
+.celda .valor { margin-left:auto; color:var(--gris); text-align:right; }
+.celda input { font:inherit; color:var(--gris); background:none; border:0; outline:0; margin-left:auto; text-align:right; min-width:0; }
+.celda input[type=text] { flex:1; -webkit-user-select:text; user-select:text; }
+.celda input[type=date] { color:#fff; background:#3a3a3c; border-radius:7px; padding:5px 10px; min-height:34px; }
+.celda .tilde { margin-left:auto; color:var(--naranja); font-weight:700; }
+.pie { color:var(--gris); font-size:13px; padding:7px 16px 0; }
+.pie.mal { color:var(--rojo); }
+.eliminar { color:var(--rojo); justify-content:center; }
+
+.ruedas { position:relative; display:flex; justify-content:center; height:216px; overflow:hidden; }
+.ruedas::before { content:""; position:absolute; left:0; right:0; top:91px; height:34px; border-radius:8px; background:#3a3a3c; }
+.ruedas::after { content:""; position:absolute; inset:0; z-index:2; pointer-events:none; background:linear-gradient(var(--hoja), #1c1c1e00 42%, #1c1c1e00 58%, var(--hoja)); }
+.rueda { position:relative; z-index:1; width:72px; height:216px; overflow-y:scroll; scroll-snap-type:y mandatory; scrollbar-width:none; padding:91px 0; overscroll-behavior:contain; }
+.rueda::-webkit-scrollbar { display:none; }
+.rueda div { height:34px; line-height:34px; font-size:23px; text-align:center; scroll-snap-align:center; }
+
+.guia h2 { font-size:20px; margin:26px 0 8px; }
+.guia p, .guia li { color:#d8d8dc; margin-bottom:9px; }
+.guia ol { padding-left:24px; }
+.guia code { font:600 16px ui-monospace, monospace; color:var(--naranja); -webkit-user-select:text; user-select:text; }
+.guia .ok { border-left:3px solid var(--verde); padding-left:11px; }
+</style>
+</head>
+<body>
+<main id="lista">
+  <div class="barra"><button class="naranja" id="editar">Editar</button><button class="naranja mas" id="agregar" aria-label="Agregar alarma">+</button></div>
+  <h1>Alarmas</h1>
+  <div id="filas"></div>
+  <p class="vacio" id="vacio">Sin alarmas</p>
+</main>
+<div class="abajo">
+  <button class="boton" id="aplicar" hidden>Aplicar cambios en el iPhone</button>
+  <button class="enlace" id="abrirGuia">Configuración y ayuda</button>
+</div>
+
+<section class="hoja" id="editor" aria-label="Editor de alarma">
+  <header><button class="naranja" data-cerrar>Cancelar</button><b id="tituloEditor"></b><button class="naranja" id="guardar">Guardar</button></header>
+  <div class="cuerpo">
+    <div class="ruedas" id="ruedas"></div>
+    <div class="grupo">
+      <label class="celda"><span id="nombreFecha">Fecha</span><input type="date" id="fecha" required></label>
+      <button class="celda" id="irRepetir"><span>Repetir</span><span class="valor" id="valorRepetir"></span><span class="flecha">›</span></button>
+      <label class="celda"><span>Etiqueta</span><input type="text" id="etiqueta" placeholder="Alarma" maxlength="80" enterkeyhint="done" autocomplete="off"></label>
+    </div>
+    <p class="pie" id="pie"></p>
+    <div class="grupo" id="grupoEliminar"><button class="celda eliminar" id="eliminar">Eliminar alarma</button></div>
+  </div>
+</section>
+
+<section class="hoja" id="repetir" aria-label="Repetir">
+  <header><button class="naranja" data-cerrar>‹ Atrás</button><b>Repetir</b><span></span></header>
+  <div class="cuerpo"><div class="grupo" id="modos"></div><p class="pie" id="pieModo"></p><div class="grupo" id="dias"></div></div>
+</section>
+
+<section class="hoja" id="instalar" aria-label="Instalar">
+  <div class="cuerpo guia" style="padding-top:30px">
+    <h1 style="padding-left:0">Instalar Alarmas</h1>
+    <p>Agregala a la pantalla de inicio para que quede como una app. No la uses desde Safari: las alarmas que pongas ahí no pasan a la app.</p>
+    <ol>
+      <li>Tocá el botón <b>Compartir</b> de Safari: el cuadrado con una flecha hacia arriba.</li>
+      <li>Bajá y tocá <b>Agregar a pantalla de inicio</b>.</li>
+      <li>Tocá <b>Agregar</b>, arriba a la derecha.</li>
+      <li>Cerrá Safari y abrí el ícono nuevo, <b>Alarmas</b>.</li>
+    </ol>
+    <p class="ok">Salió bien si se abre sin la barra de direcciones de Safari.</p>
+  </div>
+</section>
+
+<section class="hoja" id="guia" aria-label="Configuración y ayuda">
+  <header><button class="naranja" data-cerrar>Cerrar</button><b>Configuración</b><span></span></header>
+  <div class="cuerpo guia">
+    <div class="grupo"><div class="celda"><span>Formato de 24 horas</span><button class="interruptor" id="formato24" role="switch" aria-label="Formato de 24 horas" style="margin-left:auto"></button></div></div>
+    <p style="margin-top:20px">Hay que armar dos atajos, una sola vez. Los nombres pueden variar un poco según tu iPhone.</p>
+
+    <h2>1. Atajo “Guardar alarmas”</h2>
+    <ol>
+      <li>Abrí la app <b>Atajos</b>, pestaña <b>Atajos</b>, y tocá <b>+</b> arriba a la derecha.</li>
+      <li>Tocá el nombre de arriba, elegí <b>Renombrar</b> y escribí exactamente <code>Guardar alarmas</code></li>
+      <li>Buscá y agregá la acción <b>Guardar archivo</b>. En lo que se guarda, elegí la variable <b>Entrada del atajo</b>.</li>
+      <li>Tocá la flechita de esa acción. Apagá <b>Preguntar dónde guardar</b>, en <b>Subruta</b> escribí <code>alarmas.txt</code> y prendé <b>Sobrescribir si el archivo existe</b>.</li>
+      <li>Agregá <b>Obtener diccionario de la entrada</b>. Como origen, elegí otra vez <b>Entrada del atajo</b>.</li>
+      <li>Agregá <b>Obtener valor del diccionario</b>. En <b>Clave</b> escribí <code>ahora</code></li>
+      <li>Agregá <b>Repetir con cada uno</b>. Tiene que usar el <b>Valor del diccionario</b>.</li>
+      <li><b>Adentro</b> de Repetir, agregá <b>Obtener valor del diccionario</b>: clave <code>h</code>, en <b>Elemento de repetición</b>.</li>
+      <li>También adentro, agregá otro <b>Obtener valor del diccionario</b>: clave <code>e</code>, en <b>Elemento de repetición</b>.</li>
+      <li>También adentro, agregá <b>Crear alarma</b>. En la hora poné el valor que sacaste con <code>h</code>, y en el nombre, el que sacaste con <code>e</code>.</li>
+      <li>Tocá <b>OK</b>.</li>
+    </ol>
+
+    <h2>2. Probalo</h2>
+    <p>Tocá este botón. Crea en Reloj una alarma llamada “Prueba” para dentro de 5 minutos.</p>
+    <button class="boton" id="probar">Probar el atajo</button>
+    <p style="margin-top:10px">Si Atajos te pide permiso, elegí <b>Permitir siempre</b>.</p>
+    <p class="ok">Salió bien si en la app Reloj aparece la alarma “Prueba”. Después borrala.</p>
+
+    <h2>3. Automatización de cada día</h2>
+    <ol>
+      <li>En <b>Atajos</b>, pestaña <b>Automatización</b>, tocá <b>+</b> y elegí <b>Hora del día</b>.</li>
+      <li>Poné las <b>00:01</b> (12:01 a. m.), <b>Diariamente</b> y <b>Ejecutar inmediatamente</b>. Tocá <b>Siguiente</b> y después <b>Nueva automatización vacía</b>.</li>
+      <li>Agregá <b>Obtener archivo de la carpeta</b>. Dejá la carpeta <b>Shortcuts</b> y en la ruta escribí <code>alarmas.txt</code></li>
+      <li>Agregá <b>Obtener diccionario de la entrada</b>, con ese <b>Archivo</b>.</li>
+      <li>Agregá <b>Dar formato a fecha</b>, con <b>Fecha actual</b>. En formato de fecha elegí <b>Personalizado</b> y escribí <code>yyyy-MM-dd</code></li>
+      <li>Agregá <b>Obtener valor del diccionario</b>. En <b>Clave</b> poné la variable <b>Fecha con formato</b>, y como origen, el <b>Diccionario</b>.</li>
+      <li>Agregá <b>Repetir con cada uno</b> y adentro las mismas tres acciones de los pasos 8, 9 y 10 del primer atajo.</li>
+      <li>Tocá <b>OK</b>.</li>
+    </ol>
+    <p class="ok">Para probarla, poné una alarma para mañana. Mañana, al despertarte, tiene que estar en Reloj.</p>
+
+    <h2>Para tener en cuenta</h2>
+    <p>Cada alarma aparece en Reloj recién el día que tiene que sonar.</p>
+    <p>El iPhone tiene que estar prendido a las 00:01. Si estaba apagado, ese día abrí Atajos y ejecutá la automatización a mano.</p>
+    <p>Las que ya sonaron quedan apagadas en Reloj. Podés borrarlas cuando quieras.</p>
+    <p>Si algo quedó distinto en el iPhone, reenviá todo:</p>
+    <button class="boton" id="reenviar">Volver a enviar las alarmas</button>
+  </div>
+</section>
+
+<script src="alarmas.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const leer = (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } };
+const escribir = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let alarmas = leer("alarmas", []);
+let enviadas = leer("enviadas", []);        // copia de lo último que recibió Atajos
+let fechaEnvio = leer("fechaEnvio", 0);
+let pendiente = leer("pendiente", false);
+let en24 = leer("en24", !new Intl.DateTimeFormat(navigator.language, { hour: "numeric" }).resolvedOptions().hour12);
+let editando = false;
+
+// ---------- Textos ----------
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const ORDEN = [1, 2, 3, 4, 5, 6, 0];
+const MODOS = { nunca: "Nunca", semanal: "Cada semana", mensual: "Cada mes", anual: "Cada año" };
+const mayus = t => t[0].toUpperCase() + t.slice(1);
+
+function textoFecha(f, ahora = new Date()) {
+  const clave = claveDia(f), manana = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + 1);
+  if (clave === claveDia(ahora)) return "hoy";
+  if (clave === claveDia(manana)) return "mañana";
+  const anio = f.getFullYear() === ahora.getFullYear() ? "" : " " + f.getFullYear();
+  return `${CORTOS[f.getDay()]} ${f.getDate()} ${MESES[f.getMonth()].slice(0, 3)}${anio}`;
+}
+
+function textoRepetir(a) {
+  const [, m, d] = partes(a.dia);
+  if (a.repeticion === "nunca") return "nunca";
+  if (a.repeticion === "mensual") return `cada mes, el ${d}`;
+  if (a.repeticion === "anual") return `cada año, el ${d} de ${MESES[m - 1]}`;
+  const dias = ORDEN.filter(x => diasEfectivos(a).includes(x)), c = dias.join();
+  if (dias.length === 7) return "todos los días";
+  if (c === "1,2,3,4,5") return "días laborables";
+  if (c === "6,0") return "fines de semana";
+  return dias.length === 1 ? "cada " + DIAS[dias[0]] : dias.map(x => CORTOS[x]).join(" ");
+}
+
+function textoHora(h, m) {
+  return en24 ? [`${dos(h)}:${dos(m)}`, ""] : [`${h % 12 || 12}:${dos(m)}`, h < 12 ? "a. m." : "p. m."];
+}
+
+// ---------- Lista ----------
+function nodo(tag, clase, texto) {
+  const n = document.createElement(tag);
+  if (clase) n.className = clase;
+  if (texto !== undefined) n.textContent = texto;
+  return n;
+}
+
+function pintar() {
+  const ahora = new Date();
+  // Las de única vez que ya sonaron se apagan solas, como en Reloj.
+  let vencio = false;
+  for (const a of alarmas) if (a.activa && a.repeticion === "nunca" && !proxima(a, ahora)) { a.activa = false; vencio = true; }
+  if (vencio) escribir("alarmas", alarmas);
+
+  alarmas.sort((x, y) => x.hora - y.hora || x.minuto - y.minuto);
+  $("filas").replaceChildren(...alarmas.map(a => {
+    const fila = nodo("div", "fila" + (a.activa ? "" : " apagada"));
+    const quitar = nodo("button", "quitar"); quitar.append(nodo("i"));
+    quitar.setAttribute("aria-label", "Eliminar " + etiquetaDe(a));
+    quitar.tabIndex = editando ? 0 : -1;
+    quitar.onclick = () => { alarmas = alarmas.filter(x => x !== a); cambio(); };
+    const datos = nodo("button", "datos");
+    const [h, sufijo] = textoHora(a.hora, a.minuto);
+    const hora = nodo("div", "hora", h);
+    if (sufijo) hora.append(nodo("small", "", sufijo));
+    let detalle = etiquetaDe(a);
+    if (a.repeticion !== "nunca") detalle += ", " + textoRepetir(a);
+    else if (a.activa) { const t = textoFecha(proxima(a, ahora)); if (t !== "hoy" && t !== "mañana") detalle += ", " + t; }
+    datos.append(hora, nodo("div", "detalle", detalle));
+    datos.onclick = () => abrirEditor(a);
+    fila.append(quitar, datos);
+    if (editando) fila.append(nodo("span", "flecha", "›"));
+    else {
+      const s = nodo("button", "interruptor");
+      s.setAttribute("role", "switch");
+      s.setAttribute("aria-checked", a.activa);
+      s.setAttribute("aria-label", etiquetaDe(a));
+      s.onclick = () => {
+        a.activa = !a.activa;
+        if (a.activa && !proxima(a, new Date())) a.dia = diaAutomatico(a.hora, a.minuto, new Date());
+        cambio();
+      };
+      fila.append(s);
+    }
+    return fila;
+  }));
+  if (!alarmas.length) editando = false;
+  $("filas").classList.toggle("editando", editando);
+  $("vacio").hidden = alarmas.length > 0;
+  $("editar").style.visibility = alarmas.length ? "" : "hidden";
+  $("editar").textContent = editando ? "OK" : "Editar";
+  // Las semanales se mandan por adelantado: cada tanto hay que renovarlas.
+  const renovar = fechaEnvio && ahora - fechaEnvio > (DIAS_SEMANALES - 60) * 864e5 && alarmas.some(a => a.activa && a.repeticion !== "nunca");
+  $("aplicar").hidden = !pendiente && !renovar;
+  $("aplicar").textContent = pendiente ? "Aplicar cambios en el iPhone" : "Renovar alarmas en el iPhone";
+}
+
+function cambio() {
+  escribir("alarmas", alarmas);
+  escribir("pendiente", pendiente = true);
+  pintar();
+}
+
+$("editar").onclick = () => { editando = !editando; pintar(); };
+$("agregar").onclick = () => abrirEditor(null);
+
+// ---------- Envío a Atajos ----------
+const irA = window.irA || (url => { location.href = url; });
+const enlaceAtajo = envio => "shortcuts://run-shortcut?name=" + encodeURIComponent("Guardar alarmas") +
+  "&input=text&text=" + encodeURIComponent(JSON.stringify(envio));
+
+function enviar(yaCreadas = enviadas) {
+  const { envio, sobranEnReloj } = armarEnvio(alarmas, yaCreadas, new Date());
+  const copia = JSON.parse(JSON.stringify(alarmas));
+  // Solo se da por enviado si el iPhone realmente pasó a la app Atajos.
+  const alSalir = () => {
+    if (document.visibilityState !== "hidden") return;
+    document.removeEventListener("visibilitychange", alSalir);
+    escribir("enviadas", enviadas = copia);
+    escribir("fechaEnvio", fechaEnvio = Date.now());
+    escribir("pendiente", pendiente = false);
+    if (sobranEnReloj.length) escribir("sobran", sobranEnReloj);
+    pintar();
+  };
+  document.addEventListener("visibilitychange", alSalir);
+  setTimeout(() => document.removeEventListener("visibilitychange", alSalir), 8000);
+  irA(enlaceAtajo(envio));
+}
+$("aplicar").onclick = () => enviar();
+// Reparar: también vuelve a crear las de hoy, aunque alguna quede repetida en Reloj.
+$("reenviar").onclick = () => enviar([]);
+$("probar").onclick = () => {
+  const { envio } = armarEnvio(alarmas, enviadas, new Date());
+  const f = new Date(Date.now() + 5 * 6e4);
+  // Va junto con las alarmas de verdad para no pisar el archivo con una lista vacía.
+  envio.ahora = [{ h: `${dos(f.getHours())}:${dos(f.getMinutes())}`, e: "Prueba" }];
+  irA(enlaceAtajo(envio));
+};
+
+function alVolver() {
+  pintar();
+  const sobran = leer("sobran", []);
+  if (!sobran.length) return;
+  localStorage.removeItem("sobran");
+  const lista = sobran.map(s => `${textoHora(...s.h.split(":").map(Number)).join(" ").trim()} (${s.e})`).join(", ");
+  setTimeout(() => alert(`Hoy ya estaba en la app Reloj: ${lista}. Apagala también ahí, o va a sonar igual.`), 300);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") alVolver(); });
+
+// ---------- Hojas ----------
+const abrir = id => $(id).classList.add("abierta");
+const cerrar = id => { document.activeElement?.blur(); $(id).classList.remove("abierta"); };
+document.querySelectorAll("[data-cerrar]").forEach(b => b.onclick = () => cerrar(b.closest(".hoja").id));
+$("abrirGuia").onclick = () => abrir("guia");
+$("formato24").onclick = () => { escribir("en24", en24 = !en24); pintarFormato(); pintar(); };
+const pintarFormato = () => $("formato24").setAttribute("aria-checked", en24);
+
+// ---------- Ruedas ----------
+const ALTO = 34;
+/** Rueda como la de iOS. Con `vueltas` > 1 parece infinita. */
+function rueda(valores, elegido, vueltas, alCambiar) {
+  const r = nodo("div", "rueda");
+  for (let v = 0; v < vueltas; v++) for (const x of valores) r.append(nodo("div", "", x));
+  const n = valores.length, medio = Math.floor(vueltas / 2) * n;
+  let ultimo = elegido, espera;
+  r.poner = i => { ultimo = i; r.scrollTop = (medio + i) * ALTO; };
+  r.onscroll = () => {
+    const i = Math.round(r.scrollTop / ALTO), v = ((i % n) + n) % n;
+    if (v !== ultimo) { ultimo = v; alCambiar(v); }
+    clearTimeout(espera);
+    if (vueltas > 1) espera = setTimeout(() => { if (Math.abs(i - medio) > 2 * n) r.scrollTop = (medio + v) * ALTO; }, 250);
+  };
+  r.onclick = e => { const i = [...r.children].indexOf(e.target); if (i >= 0) r.scrollTo({ top: i * ALTO, behavior: "smooth" }); };
+  return r;
+}
+
+function armarRuedas() {
+  const minutos = rueda([...Array(60).keys()].map(dos), b.minuto, 9, v => { b.minuto = v; cambioHora(); });
+  let rs;
+  if (en24) {
+    const horas = rueda([...Array(24).keys()].map(dos), b.hora, 21, v => { b.hora = v; cambioHora(); });
+    rs = [[horas, b.hora], [minutos, b.minuto]];
+  } else {
+    const horas = rueda([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], b.hora % 12, 41, v => { b.hora = v + (b.hora >= 12 ? 12 : 0); cambioHora(); });
+    const mitad = rueda(["a. m.", "p. m."], b.hora >= 12 ? 1 : 0, 1, v => { b.hora = b.hora % 12 + v * 12; cambioHora(); });
+    rs = [[horas, b.hora % 12], [minutos, b.minuto], [mitad, b.hora >= 12 ? 1 : 0]];
+  }
+  $("ruedas").replaceChildren(...rs.map(x => x[0]));
+  for (const [r, i] of rs) r.poner(i);
+}
+
+// ---------- Editor ----------
+let b = null, original = null, fechaElegida = false;   // b = borrador
+
+function abrirEditor(a) {
+  const ahora = new Date();
+  original = a;
+  b = a ? JSON.parse(JSON.stringify(a)) : {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), hora: ahora.getHours(), minuto: ahora.getMinutes(),
+    dia: "", repeticion: "nunca", diasSemana: [], etiqueta: "", activa: true };
+  const auto = diaAutomatico(b.hora, b.minuto, ahora);
+  if (!a || !proxima(b, ahora)) b.dia = auto;
+  fechaElegida = b.repeticion !== "nunca" || b.dia !== auto;
+  $("tituloEditor").textContent = a ? "Editar alarma" : "Agregar alarma";
+  $("grupoEliminar").hidden = !a;
+  $("etiqueta").value = b.etiqueta;
+  $("editor").querySelector(".cuerpo").scrollTop = 0;
+  armarRuedas();
+  pintarEditor();
+  abrir("editor");
+}
+
+function cambioHora() {
+  if (!fechaElegida) b.dia = diaAutomatico(b.hora, b.minuto, new Date());
+  pintarEditor();
+}
+
+function pintarEditor() {
+  const f = proxima(b, new Date());
+  $("nombreFecha").textContent = b.repeticion === "nunca" ? "Fecha" : "Empieza";
+  if ($("fecha").value !== b.dia) $("fecha").value = b.dia;
+  $("valorRepetir").textContent = mayus(textoRepetir(b));
+  $("pie").textContent = f ? `Suena: ${textoFecha(f)}.` : "Esa fecha y hora ya pasaron. Elegí una futura.";
+  $("pie").classList.toggle("mal", !f);
+  $("guardar").disabled = !f;
+}
+
+$("fecha").onchange = e => {
+  if (e.target.value) { b.dia = e.target.value; fechaElegida = true; }
+  pintarEditor();
+};
+$("etiqueta").oninput = e => { b.etiqueta = e.target.value; };
+$("etiqueta").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+$("guardar").onclick = () => {
+  // Por si se toca Guardar con una rueda todavía girando.
+  for (const r of $("ruedas").children) r.onscroll();
+  if (!proxima(b, new Date())) return;
+  b.activa = true;
+  alarmas = alarmas.filter(x => x !== original).concat(b);
+  editando = false;
+  cambio();
+  cerrar("editor");
+  enviar();
+};
+$("eliminar").onclick = () => { alarmas = alarmas.filter(x => x !== original); cambio(); cerrar("editor"); };
+
+function opcion(texto, elegida, tocar) {
+  const n = nodo("button", "celda");
+  n.append(nodo("span", "", texto));
+  if (elegida) n.append(nodo("span", "tilde", "✓"));
+  n.setAttribute("aria-pressed", elegida);
+  n.onclick = () => { tocar(); pintarRepetir(); pintarEditor(); };
+  return n;
+}
+
+function pintarRepetir() {
+  const [, m, d] = partes(b.dia);
+  $("modos").replaceChildren(...Object.entries(MODOS).map(([k, t]) => opcion(t, b.repeticion === k, () => { b.repeticion = k; })));
+  $("pieModo").textContent =
+    b.repeticion === "mensual" && d > 28 ? `En los meses que no tienen día ${d}, suena el último día del mes.` :
+    b.repeticion === "anual" && m === 2 && d === 29 ? "En los años que no son bisiestos, suena el 28 de febrero." : "";
+  $("dias").hidden = b.repeticion !== "semanal";
+  $("dias").replaceChildren(...ORDEN.map(x => {
+    const dias = diasEfectivos(b);
+    return opcion("Cada " + DIAS[x], dias.includes(x), () => {
+      const n = dias.includes(x) ? dias.filter(y => y !== x) : [...dias, x];
+      if (n.length) b.diasSemana = n;
+    });
+  }));
+}
+$("irRepetir").onclick = () => { pintarRepetir(); abrir("repetir"); };
+
+// ---------- Arranque ----------
+const enIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
+if (enIPhone && !navigator.standalone) abrir("instalar");
+pintarFormato();
+alVolver();
+setInterval(() => { if (!document.hidden) pintar(); }, 30000);
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
