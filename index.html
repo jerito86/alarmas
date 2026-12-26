@@ -71,9 +71,27 @@ h1 { font-size:34px; font-weight:700; letter-spacing:.3px; padding:4px 16px 8px;
 .ruedas { position:relative; display:flex; justify-content:center; height:216px; overflow:hidden; }
 .ruedas::before { content:""; position:absolute; left:0; right:0; top:91px; height:34px; border-radius:8px; background:#3a3a3c; }
 .ruedas::after { content:""; position:absolute; inset:0; z-index:2; pointer-events:none; background:linear-gradient(var(--hoja), #1c1c1e00 42%, #1c1c1e00 58%, var(--hoja)); }
-.rueda { position:relative; z-index:1; width:72px; height:216px; overflow-y:scroll; scroll-snap-type:y mandatory; scrollbar-width:none; padding:91px 0; overscroll-behavior:contain; }
-.rueda::-webkit-scrollbar { display:none; }
-.rueda div { height:34px; line-height:34px; font-size:23px; text-align:center; scroll-snap-align:center; }
+.rueda { position:relative; z-index:1; width:76px; height:216px; overflow:hidden; touch-action:none; cursor:grab; outline:0; }
+.rueda div { position:absolute; left:0; right:0; top:91px; height:34px; line-height:34px; font-size:23px; text-align:center; font-variant-numeric:tabular-nums; backface-visibility:hidden; will-change:transform; pointer-events:none; }
+.rueda:focus-visible { box-shadow:inset 0 0 0 2px var(--naranja); border-radius:8px; }
+/* Invisible y encima de la rueda: ver "Vibración". */
+.rueda input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; -webkit-appearance:none; appearance:none; touch-action:none; }
+
+.pasos { margin-left:auto; display:flex; border-radius:8px; background:#48484a; }
+.pasos button { width:47px; height:34px; font-size:23px; line-height:32px; text-align:center; }
+.pasos button + button { box-shadow:-1px 0 #636366; }
+.pasos button:disabled { color:#8e8e93; }
+.celda[hidden] + .celda::before { display:none; }
+.calendario { padding:6px 8px 10px; }
+.calendario .mes { display:flex; align-items:center; padding-left:8px; font-weight:600; }
+.calendario .mes span { flex:1; }
+.calendario .mes button { width:44px; height:44px; font-size:28px; line-height:40px; text-align:center; color:var(--naranja); }
+.calendario .mes button:disabled { color:#5a5a5e; }
+.calendario .grilla { display:grid; grid-template-columns:repeat(7, 1fr); justify-items:center; }
+.calendario .grilla span { color:var(--gris); font-size:13px; padding:4px 0; }
+.calendario .grilla button { width:44px; max-width:100%; height:44px; border-radius:50%; font-size:19px; text-align:center; }
+.calendario .grilla button:disabled { color:#5a5a5e; }
+.calendario .grilla button[aria-pressed=true] { background:var(--naranja); color:#000; font-weight:600; }
 
 .guia h2 { font-size:20px; margin:26px 0 8px; }
 .guia p, .guia li { color:#d8d8dc; margin-bottom:9px; }
@@ -99,7 +117,7 @@ h1 { font-size:34px; font-weight:700; letter-spacing:.3px; padding:4px 16px 8px;
   <div class="cuerpo">
     <div class="ruedas" id="ruedas"></div>
     <div class="grupo">
-      <label class="celda"><span id="nombreFecha">Fecha</span><input type="date" id="fecha" required></label>
+      <label class="celda" id="filaFecha"><span id="nombreFecha">Fecha</span><input type="date" id="fecha" required></label>
       <button class="celda" id="irRepetir"><span>Repetir</span><span class="valor" id="valorRepetir"></span><span class="flecha">›</span></button>
       <label class="celda"><span>Etiqueta</span><input type="text" id="etiqueta" placeholder="Alarma" maxlength="80" enterkeyhint="done" autocomplete="off"></label>
     </div>
@@ -110,7 +128,13 @@ h1 { font-size:34px; font-weight:700; letter-spacing:.3px; padding:4px 16px 8px;
 
 <section class="hoja" id="repetir" aria-label="Repetir">
   <header><button class="naranja" data-cerrar>‹ Atrás</button><b>Repetir</b><span></span></header>
-  <div class="cuerpo"><div class="grupo" id="modos"></div><p class="pie" id="pieModo"></p><div class="grupo" id="dias"></div></div>
+  <div class="cuerpo">
+    <div class="grupo" id="modos"></div><p class="pie" id="pieModo"></p>
+    <div class="grupo" id="cada"><div class="celda"><span id="textoCada" aria-live="polite"></span><div class="pasos"><button id="menosSemanas" aria-label="Menos semanas">−</button><button id="masSemanas" aria-label="Más semanas">+</button></div></div></div>
+    <div class="grupo" id="dias"></div>
+    <div class="grupo calendario" id="calendario"></div>
+    <p class="pie" id="pieRepetir"></p>
+  </div>
 </section>
 
 <section class="hoja" id="instalar" aria-label="Instalar">
@@ -195,7 +219,8 @@ const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "
 const CORTOS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const ORDEN = [1, 2, 3, 4, 5, 6, 0];
-const MODOS = { nunca: "Nunca", semanal: "Cada semana", mensual: "Cada mes", anual: "Cada año" };
+const MODOS = { nunca: "Nunca", semanal: "Cada semana", mensual: "Cada mes", anual: "Cada año", fechas: "Días específicos" };
+const MAX_SEMANAS = 52;
 const mayus = t => t[0].toUpperCase() + t.slice(1);
 
 function textoFecha(f, ahora = new Date()) {
@@ -206,12 +231,34 @@ function textoFecha(f, ahora = new Date()) {
   return `${CORTOS[f.getDay()]} ${f.getDate()} ${MESES[f.getMonth()].slice(0, 3)}${anio}`;
 }
 
+const enumerar = xs => xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " y " + xs.at(-1);
+
+/** "28, 29 y 30 dic"; con más de 6 días, "9 días desde el 28 dic". */
+function textoFechas(claves, ahora = new Date()) {
+  if (!claves.length) return "elegir días";
+  const orden = [...claves].sort();
+  const mesDe = clave => {
+    const [y, m] = partes(clave);
+    return MESES[m - 1].slice(0, 3) + (y === ahora.getFullYear() ? "" : " " + y);
+  };
+  if (orden.length > 6) return `${orden.length} días desde el ${partes(orden[0])[2]} ${mesDe(orden[0])}`;
+  const meses = new Map();
+  for (const k of orden) meses.set(mesDe(k), [...(meses.get(mesDe(k)) || []), partes(k)[2]]);
+  return [...meses].map(([mes, dias]) => `${enumerar(dias)} ${mes}`).join(", ");
+}
+
 function textoRepetir(a) {
   const [, m, d] = partes(a.dia);
   if (a.repeticion === "nunca") return "nunca";
   if (a.repeticion === "mensual") return `cada mes, el ${d}`;
   if (a.repeticion === "anual") return `cada año, el ${d} de ${MESES[m - 1]}`;
+  if (a.repeticion === "fechas") {
+    const faltan = ocurrencias(a, new Date(), new Date(9999, 0, 1)).map(claveDia);
+    return textoFechas(faltan.length ? faltan : a.fechas || []);
+  }
   const dias = ORDEN.filter(x => diasEfectivos(a).includes(x)), c = dias.join();
+  if (cadaCuantas(a) > 1) return `cada ${cadaCuantas(a)} semanas, ` +
+    (dias.length === 7 ? "todos los días" : dias.length === 1 ? "el " + DIAS[dias[0]] : dias.map(x => CORTOS[x]).join(" "));
   if (dias.length === 7) return "todos los días";
   if (c === "1,2,3,4,5") return "días laborables";
   if (c === "6,0") return "fines de semana";
@@ -232,9 +279,9 @@ function nodo(tag, clase, texto) {
 
 function pintar() {
   const ahora = new Date();
-  // Las de única vez que ya sonaron se apagan solas, como en Reloj.
+  // Las que ya no tienen más fechas se apagan solas, como en Reloj.
   let vencio = false;
-  for (const a of alarmas) if (a.activa && a.repeticion === "nunca" && !proxima(a, ahora)) { a.activa = false; vencio = true; }
+  for (const a of alarmas) if (a.activa && !seRepite(a) && !proxima(a, ahora)) { a.activa = false; vencio = true; }
   if (vencio) escribir("alarmas", alarmas);
 
   alarmas.sort((x, y) => x.hora - y.hora || x.minuto - y.minuto);
@@ -261,6 +308,8 @@ function pintar() {
       s.setAttribute("aria-checked", a.activa);
       s.setAttribute("aria-label", etiquetaDe(a));
       s.onclick = () => {
+        // Ya pasaron todos sus días: hay que elegir otros.
+        if (!a.activa && a.repeticion === "fechas" && !proxima(a, new Date())) return abrirEditor(a);
         a.activa = !a.activa;
         if (a.activa && !proxima(a, new Date())) a.dia = diaAutomatico(a.hora, a.minuto, new Date());
         cambio();
@@ -275,7 +324,7 @@ function pintar() {
   $("editar").style.visibility = alarmas.length ? "" : "hidden";
   $("editar").textContent = editando ? "OK" : "Editar";
   // Las semanales se mandan por adelantado: cada tanto hay que renovarlas.
-  const renovar = fechaEnvio && ahora - fechaEnvio > (DIAS_SEMANALES - 60) * 864e5 && alarmas.some(a => a.activa && a.repeticion !== "nunca");
+  const renovar = fechaEnvio && ahora - fechaEnvio > (DIAS_SEMANALES - 60) * 864e5 && alarmas.some(a => a.activa && seRepite(a));
   $("aplicar").hidden = !pendiente && !renovar;
   $("aplicar").textContent = pendiente ? "Aplicar cambios en el iPhone" : "Renovar alarmas en el iPhone";
 }
@@ -340,42 +389,188 @@ $("abrirGuia").onclick = () => abrir("guia");
 $("formato24").onclick = () => { escribir("en24", en24 = !en24); pintarFormato(); pintar(); };
 const pintarFormato = () => $("formato24").setAttribute("aria-checked", en24);
 
+// ---------- Vibración ----------
+// Safari no deja vibrar a una página. Lo único que vibra es su interruptor nativo
+// (<input type=checkbox switch>, iOS 18 a 26.4), y de dos maneras:
+//  - Con el dedo apoyado: cada vez que el dedo cruza de un lado al otro del interruptor.
+//    Por eso cada rueda tiene uno invisible encima, que salta de lado en cada número.
+//    iOS recién empieza a seguir al dedo 200 ms después de apoyarlo.
+//  - Al soltar: con un click por código, hasta 1 segundo después del toque.
+//    Por eso el giro de la rueda dura menos de 1 segundo (GIRO_MAX).
+// En otros navegadores no hace nada.
+const SIGUE_AL_DEDO = 240, LEJOS = 3000;
+function interruptorNativo() {
+  const n = nodo("input");
+  n.type = "checkbox";
+  n.setAttribute("switch", "");
+  n.setAttribute("aria-hidden", "true");
+  n.tabIndex = -1;
+  return n;
+}
+const toque = nodo("label");
+toque.style.display = "none";
+toque.append(interruptorNativo());
+document.body.append(toque);
+function vibrar() { toque.click(); }
+
 // ---------- Ruedas ----------
-const ALTO = 34;
-/** Rueda como la de iOS. Con `vueltas` > 1 parece infinita. */
-function rueda(valores, elegido, vueltas, alCambiar) {
-  const r = nodo("div", "rueda");
-  for (let v = 0; v < vueltas; v++) for (const x of valores) r.append(nodo("div", "", x));
-  const n = valores.length, medio = Math.floor(vueltas / 2) * n;
-  let ultimo = elegido, espera;
-  r.poner = i => { ultimo = i; r.scrollTop = (medio + i) * ALTO; };
-  r.onscroll = () => {
-    const i = Math.round(r.scrollTop / ALTO), v = ((i % n) + n) % n;
-    if (v !== ultimo) { ultimo = v; alCambiar(v); }
-    clearTimeout(espera);
-    if (vueltas > 1) espera = setTimeout(() => { if (Math.abs(i - medio) > 2 * n) r.scrollTop = (medio + v) * ALTO; }, 250);
+const ALTO = 34, ANGULO = 20 * Math.PI / 180, RADIO = ALTO / ANGULO, VISIBLES = 11;
+const FRENO = 240, GIRO_MAX = 950;   // ms
+
+/** Rueda como la de iOS. Solo existen los 11 números que se ven, y se mueven sin pasar por el scroll de Safari. */
+function rueda(nombre, valores, elegido, circular, alCambiar) {
+  const r = nodo("div", "rueda"), n = valores.length;
+  const filas = Array.from({ length: VISIBLES }, () => nodo("div"));
+  const valor = i => ((i % n) + n) % n;
+  const limitar = i => circular ? i : Math.max(0, Math.min(n - 1, i));
+  let pos = elegido, centro = elegido, cuadro = 0, dedo = null, sensor;
+
+  r.tabIndex = 0;
+  r.setAttribute("role", "spinbutton");
+  r.setAttribute("aria-label", nombre);
+
+  function dibujar() {
+    const c = Math.round(pos);
+    for (let i = c - 5; i <= c + 5; i++) {
+      const f = filas[((i % VISIBLES) + VISIBLES) % VISIBLES], giro = (i - pos) * ANGULO;
+      const texto = circular || (i >= 0 && i < n) ? valores[valor(i)] : "";
+      if (f.textContent !== texto) f.textContent = texto;
+      const lejos = Math.min(1, Math.abs(i - pos));
+      f.style.opacity = Math.abs(giro) >= Math.PI / 2 ? 0 : (1 - .55 * lejos) * Math.cos(giro);
+      f.style.transform = `perspective(800px) translateZ(${-RADIO}px) rotateX(${-giro}rad) translateZ(${RADIO}px)`;
+    }
+  }
+  function anunciar() {
+    r.setAttribute("aria-valuenow", valor(centro));
+    r.setAttribute("aria-valuetext", valores[valor(centro)]);
+  }
+  /** Devuelve si cambió el número del centro. */
+  function mover(p) {
+    pos = p;
+    dibujar();
+    const c = limitar(Math.round(p));
+    if (c === centro) return false;
+    centro = c;
+    anunciar();
+    alCambiar(valor(c));
+    return true;
+  }
+  function frenar() { cancelAnimationFrame(cuadro); cuadro = 0; }
+  function girarHasta(destino, velocidad = 0) {
+    frenar();
+    const desde = pos, largo = destino - desde;
+    if (!largo) return;
+    // Arranca a la velocidad del dedo y frena de a poco, justo sobre un número.
+    const freno = largo * velocidad > 0 ? Math.max(70, Math.min(FRENO, largo / velocidad)) : 90;
+    const dura = Math.min(GIRO_MAX, freno * 4), total = 1 - Math.exp(-dura / freno), t0 = performance.now();
+    const paso = () => {
+      const t = Math.min(dura, performance.now() - t0);
+      const fin = t >= dura;
+      cuadro = fin ? 0 : requestAnimationFrame(paso);
+      if (mover(fin ? destino : desde + largo * (1 - Math.exp(-t / freno)) / total)) vibrar();
+    };
+    cuadro = requestAnimationFrame(paso);
+  }
+
+  function apoyar(y) {
+    dedo = { y0: y, pos0: pos, t0: performance.now(), girando: cuadro !== 0, movido: false, lado: false, marcas: [[performance.now(), y]] };
+    frenar();
+  }
+  function arrastrar(y) {
+    const ahora = performance.now();
+    dedo.marcas.push([ahora, y]);
+    while (dedo.marcas.length > 2 && ahora - dedo.marcas[0][0] > 90) dedo.marcas.shift();
+    if (!dedo.movido) {
+      if (Math.abs(y - dedo.y0) < 4) return false;
+      dedo.movido = true;
+      dedo.y0 = y;   // sin salto al empezar
+    }
+    let p = dedo.pos0 - (y - dedo.y0) / ALTO;
+    if (p !== limitar(p)) p = limitar(p) + (p - limitar(p)) * .35;   // resistencia en las puntas
+    return mover(p);
+  }
+  function soltar(y) {
+    const d = dedo;
+    dedo = null;
+    if (!d.movido) {
+      if (d.girando || y === null) return girarHasta(limitar(Math.round(pos)));
+      const caja = r.getBoundingClientRect();
+      const seno = Math.max(-1, Math.min(1, (y - caja.top - caja.height / 2) / RADIO));
+      return girarHasta(limitar(Math.round(pos + Math.asin(seno) / ANGULO)));
+    }
+    const [t, y1] = d.marcas[0], [t2, y2] = d.marcas.at(-1);
+    const quieto = performance.now() - t2 > 60 || t2 === t;
+    const velocidad = quieto ? 0 : -(y2 - y1) / ALTO / (t2 - t);
+    girarHasta(limitar(Math.round(pos + velocidad * FRENO)), velocidad);
+  }
+
+  function renovarSensor() {
+    const nuevo = interruptorNativo();
+    if (sensor) sensor.replaceWith(nuevo); else r.append(nuevo);
+    sensor = nuevo;
+  }
+  const miDedo = e => [...e.changedTouches].find(t => t.identifier === dedo?.id);
+  r.addEventListener("touchstart", e => {
+    if (dedo) return;
+    const t = e.changedTouches[0];
+    if (document.activeElement?.matches("input")) document.activeElement.blur();
+    apoyar(t.clientY);
+    dedo.id = t.identifier;
+  }, { passive: true });
+  // Sin preventDefault: con él, el interruptor nativo deja de seguir al dedo.
+  r.addEventListener("touchmove", e => {
+    const t = miDedo(e);
+    if (!t) return;
+    const cambio = arrastrar(t.clientY);
+    if (performance.now() - dedo.t0 < SIGUE_AL_DEDO) { if (cambio) vibrar(); }
+    else if (cambio) dedo.lado = !dedo.lado;
+    sensor.style.transform = `translateX(${dedo.lado ? -LEJOS : LEJOS}px)`;
+  }, { passive: true });
+  const alSoltar = e => {
+    const t = miDedo(e);
+    if (!t) return;
+    if (e.cancelable) e.preventDefault();
+    renovarSensor();   // el usado vibraría una vez de más al levantar el dedo
+    soltar(e.type === "touchend" ? t.clientY : null);
   };
-  r.onclick = e => { const i = [...r.children].indexOf(e.target); if (i >= 0) r.scrollTo({ top: i * ALTO, behavior: "smooth" }); };
+  r.addEventListener("touchend", alSoltar);
+  r.addEventListener("touchcancel", alSoltar);
+
+  // Computadora: mouse, ruedita y teclado.
+  r.addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && !dedo) { r.setPointerCapture(e.pointerId); apoyar(e.clientY); } });
+  r.addEventListener("pointermove", e => { if (e.pointerType === "mouse" && dedo) arrastrar(e.clientY); });
+  r.addEventListener("pointerup", e => { if (e.pointerType === "mouse" && dedo) soltar(e.clientY); });
+  r.addEventListener("pointercancel", e => { if (e.pointerType === "mouse" && dedo) soltar(null); });
+  r.addEventListener("wheel", e => { e.preventDefault(); girarHasta(limitar(centro + Math.sign(e.deltaY))); }, { passive: false });
+  r.addEventListener("keydown", e => {
+    const d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (d) { e.preventDefault(); girarHasta(limitar(centro + d)); }
+  });
+
+  r.frenar = frenar;
+  r.append(...filas);
+  renovarSensor();
+  dibujar();
+  anunciar();
   return r;
 }
 
 function armarRuedas() {
-  const minutos = rueda([...Array(60).keys()].map(dos), b.minuto, 9, v => { b.minuto = v; cambioHora(); });
+  for (const r of $("ruedas").children) r.frenar();
+  const minutos = rueda("Minutos", [...Array(60).keys()].map(dos), b.minuto, true, v => { b.minuto = v; cambioHora(); });
   let rs;
   if (en24) {
-    const horas = rueda([...Array(24).keys()].map(dos), b.hora, 21, v => { b.hora = v; cambioHora(); });
-    rs = [[horas, b.hora], [minutos, b.minuto]];
+    rs = [rueda("Hora", [...Array(24).keys()].map(dos), b.hora, true, v => { b.hora = v; cambioHora(); }), minutos];
   } else {
-    const horas = rueda([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], b.hora % 12, 41, v => { b.hora = v + (b.hora >= 12 ? 12 : 0); cambioHora(); });
-    const mitad = rueda(["a. m.", "p. m."], b.hora >= 12 ? 1 : 0, 1, v => { b.hora = b.hora % 12 + v * 12; cambioHora(); });
-    rs = [[horas, b.hora % 12], [minutos, b.minuto], [mitad, b.hora >= 12 ? 1 : 0]];
+    const horas = rueda("Hora", [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(String), b.hora % 12, true, v => { b.hora = v + (b.hora >= 12 ? 12 : 0); cambioHora(); });
+    const mitad = rueda("a. m. o p. m.", ["a. m.", "p. m."], b.hora >= 12 ? 1 : 0, false, v => { b.hora = b.hora % 12 + v * 12; cambioHora(); });
+    rs = [horas, minutos, mitad];
   }
-  $("ruedas").replaceChildren(...rs.map(x => x[0]));
-  for (const [r, i] of rs) r.poner(i);
+  $("ruedas").replaceChildren(...rs);
 }
 
 // ---------- Editor ----------
-let b = null, original = null, fechaElegida = false;   // b = borrador
+let b = null, original = null, fechaElegida = false, mesVisto = null;   // b = borrador
 
 function abrirEditor(a) {
   const ahora = new Date();
@@ -384,7 +579,10 @@ function abrirEditor(a) {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), hora: ahora.getHours(), minuto: ahora.getMinutes(),
     dia: "", repeticion: "nunca", diasSemana: [], etiqueta: "", activa: true };
   const auto = diaAutomatico(b.hora, b.minuto, ahora);
-  if (!a || !proxima(b, ahora)) b.dia = auto;
+  b.cadaSemanas = cadaCuantas(b);
+  b.fechas = (b.fechas || []).filter(k => k >= claveDia(ahora));
+  mesVisto = null;
+  if (!a || (b.repeticion !== "fechas" && !proxima(b, ahora))) b.dia = auto;
   fechaElegida = b.repeticion !== "nunca" || b.dia !== auto;
   $("tituloEditor").textContent = a ? "Editar alarma" : "Agregar alarma";
   $("grupoEliminar").hidden = !a;
@@ -400,14 +598,23 @@ function cambioHora() {
   pintarEditor();
 }
 
+function textoSuena() {
+  const varias = b.repeticion === "fechas" ? Infinity : b.repeticion === "semanal" && b.cadaSemanas > 1 ? 3 : 1;
+  const fs = ocurrencias(b, new Date(), new Date(9999, 0, 1), varias).slice(0, varias);
+  if (!fs.length) return "";
+  if (b.repeticion === "fechas" && fs.length > 6) return `Suena ${textoFechas(fs.map(claveDia))}.`;
+  return `Suena: ${enumerar(fs.map(f => textoFecha(f)))}${varias === 3 ? "…" : "."}`;
+}
+
 function pintarEditor() {
-  const f = proxima(b, new Date());
+  const suena = textoSuena(), porFechas = b.repeticion === "fechas";
+  $("filaFecha").hidden = porFechas;
   $("nombreFecha").textContent = b.repeticion === "nunca" ? "Fecha" : "Empieza";
   if ($("fecha").value !== b.dia) $("fecha").value = b.dia;
   $("valorRepetir").textContent = mayus(textoRepetir(b));
-  $("pie").textContent = f ? `Suena: ${textoFecha(f)}.` : "Esa fecha y hora ya pasaron. Elegí una futura.";
-  $("pie").classList.toggle("mal", !f);
-  $("guardar").disabled = !f;
+  $("pie").textContent = suena || (porFechas && !b.fechas.length ? "Elegí al menos un día en Repetir." : "Esa fecha y hora ya pasaron. Elegí una futura.");
+  $("pie").classList.toggle("mal", !suena);
+  $("guardar").disabled = !suena;
 }
 
 $("fecha").onchange = e => {
@@ -417,8 +624,8 @@ $("fecha").onchange = e => {
 $("etiqueta").oninput = e => { b.etiqueta = e.target.value; };
 $("etiqueta").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 $("guardar").onclick = () => {
-  // Por si se toca Guardar con una rueda todavía girando.
-  for (const r of $("ruedas").children) r.onscroll();
+  // Por si se toca Guardar con una rueda todavía girando: vale el número del centro.
+  for (const r of $("ruedas").children) r.frenar();
   if (!proxima(b, new Date())) return;
   b.activa = true;
   alarmas = alarmas.filter(x => x !== original).concat(b);
@@ -440,10 +647,21 @@ function opcion(texto, elegida, tocar) {
 
 function pintarRepetir() {
   const [, m, d] = partes(b.dia);
-  $("modos").replaceChildren(...Object.entries(MODOS).map(([k, t]) => opcion(t, b.repeticion === k, () => { b.repeticion = k; })));
+  $("modos").replaceChildren(...Object.entries(MODOS).map(([k, t]) => opcion(t, b.repeticion === k, () => {
+    b.repeticion = k;
+    if (k === "fechas" && !b.fechas.length && fechaElegida) b.fechas = [b.dia];
+  })));
   $("pieModo").textContent =
     b.repeticion === "mensual" && d > 28 ? `En los meses que no tienen día ${d}, suena el último día del mes.` :
     b.repeticion === "anual" && m === 2 && d === 29 ? "En los años que no son bisiestos, suena el 28 de febrero." : "";
+  $("cada").hidden = b.repeticion !== "semanal";
+  $("textoCada").textContent = b.cadaSemanas === 1 ? "Cada semana" : `Cada ${b.cadaSemanas} semanas`;
+  $("menosSemanas").disabled = b.cadaSemanas <= 1;
+  $("masSemanas").disabled = b.cadaSemanas >= MAX_SEMANAS;
+  $("calendario").hidden = b.repeticion !== "fechas";
+  if (b.repeticion === "fechas") pintarCalendario();
+  $("pieRepetir").textContent = b.repeticion === "fechas" ? textoSuena() || "Tocá los días en que tiene que sonar." :
+    b.repeticion === "semanal" && b.cadaSemanas > 1 ? textoSuena() : "";
   $("dias").hidden = b.repeticion !== "semanal";
   $("dias").replaceChildren(...ORDEN.map(x => {
     const dias = diasEfectivos(b);
@@ -452,6 +670,47 @@ function pintarRepetir() {
       if (n.length) b.diasSemana = n;
     });
   }));
+}
+
+function cambiarSemanas(d) {
+  b.cadaSemanas = Math.max(1, Math.min(MAX_SEMANAS, b.cadaSemanas + d));
+  pintarRepetir();
+  pintarEditor();
+}
+$("menosSemanas").onclick = () => cambiarSemanas(-1);
+$("masSemanas").onclick = () => cambiarSemanas(1);
+
+function pintarCalendario() {
+  const ahora = new Date(), esteMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+  mesVisto ||= b.fechas.length ? new Date(...partes([...b.fechas].sort()[0]).map((x, i) => i === 0 ? x : i === 1 ? x - 1 : 1)) : esteMes;
+  const y = mesVisto.getFullYear(), m = mesVisto.getMonth();
+  const ir = (texto, nombre, d) => {
+    const n = nodo("button", "", texto);
+    n.setAttribute("aria-label", nombre);
+    n.onclick = () => { mesVisto = new Date(y, m + d, 1); pintarCalendario(); };
+    return n;
+  };
+  const cabeza = nodo("div", "mes"), antes = ir("‹", "Mes anterior", -1);
+  antes.disabled = mesVisto <= esteMes;
+  cabeza.append(nodo("span", "", `${mayus(MESES[m])} ${y}`), antes, ir("›", "Mes siguiente", 1));
+  const grilla = nodo("div", "grilla");
+  for (const x of ORDEN) grilla.append(nodo("span", "", CORTOS[x]));
+  for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
+    const f = new Date(y, m, d, b.hora, b.minuto), clave = claveDia(f), elegido = b.fechas.includes(clave);
+    const n = nodo("button", "", d);
+    if (d === 1) n.style.gridColumnStart = (f.getDay() + 6) % 7 + 1;
+    n.disabled = f <= ahora && !elegido;
+    n.setAttribute("aria-pressed", elegido);
+    n.setAttribute("aria-label", `${d} de ${MESES[m]}`);
+    n.onclick = () => {
+      b.fechas = elegido ? b.fechas.filter(k => k !== clave) : [...b.fechas, clave].sort();
+      if (b.fechas.length) { b.dia = b.fechas[0]; fechaElegida = true; }
+      pintarRepetir();
+      pintarEditor();
+    };
+    grilla.append(n);
+  }
+  $("calendario").replaceChildren(cabeza, grilla);
 }
 $("irRepetir").onclick = () => { pintarRepetir(); abrir("repetir"); };
 

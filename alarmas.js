@@ -1,7 +1,8 @@
 // Cálculo de fechas y armado de lo que se le manda a Atajos. Sin pantalla: se prueba en web/pruebas.html.
 //
-// Alarma: {id, hora, minuto, dia:"2026-12-25", repeticion:"nunca|semanal|mensual|anual",
-//          diasSemana:[0..6] (0 = domingo; vacío = el del día elegido), etiqueta, activa}
+// Alarma: {id, hora, minuto, dia:"2026-12-25", repeticion:"nunca|semanal|mensual|anual|fechas",
+//          diasSemana:[0..6] (0 = domingo; vacío = el del día elegido), etiqueta, activa,
+//          cadaSemanas: 2 (semanal; si falta, 1), fechas:["2026-12-28", ...] (solo "fechas")}
 
 // Hora a la que corre la automatización diaria. Lo que suena a las 00:01 o antes
 // se crea en la corrida del día anterior: si no, ya sería tarde.
@@ -25,6 +26,12 @@ function diasEfectivos(a) {
   return a.diasSemana.length ? a.diasSemana : [fechaDe(a.dia).getDay()];
 }
 
+const cadaCuantas = a => a.cadaSemanas || 1;
+/** Las que siguen sonando siempre, a diferencia de las que tienen fechas contadas. */
+const seRepite = a => a.repeticion !== "nunca" && a.repeticion !== "fechas";
+/** Número de semana corrido, de lunes a domingo. */
+const semanaDe = f => Math.floor((Date.UTC(f.getFullYear(), f.getMonth(), f.getDate()) / 864e5 + 3) / 7);
+
 /** Las veces que suena con desde < fecha <= hasta. Un día 31 en un mes corto cae en el último día. */
 function ocurrencias(a, desde, hasta, maximo = Infinity) {
   const res = [];
@@ -32,13 +39,20 @@ function ocurrencias(a, desde, hasta, maximo = Infinity) {
   const [y, m, d] = partes(a.dia);
   if (a.repeticion === "nunca") {
     sumar(fechaDe(a.dia, a.hora, a.minuto));
+  } else if (a.repeticion === "fechas") {
+    for (const dia of [...(a.fechas || [])].sort()) if (res.length < maximo) sumar(fechaDe(dia, a.hora, a.minuto));
   } else if (a.repeticion === "semanal") {
-    const dias = diasEfectivos(a);
+    const dias = diasEfectivos(a), cada = cadaCuantas(a);
+    // Las semanas se cuentan desde la primera vez que toca, no desde el día elegido:
+    // "lunes cada 2 semanas" puesta un sábado empieza el lunes que viene.
+    const primera = fechaDe(a.dia);
+    while (!dias.includes(primera.getDay())) primera.setDate(primera.getDate() + 1);
+    const base = semanaDe(primera);
     const inicio = new Date(Math.max(fechaDe(a.dia), new Date(desde).setHours(0, 0, 0, 0)));
     for (let i = 0; res.length < maximo; i++) {
       const f = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + i, a.hora, a.minuto);
       if (f > hasta) break;
-      if (dias.includes(f.getDay())) sumar(f);
+      if (dias.includes(f.getDay()) && (semanaDe(f) - base) % cada === 0) sumar(f);
     }
   } else {
     const paso = a.repeticion === "mensual" ? 1 : 12;
@@ -100,16 +114,16 @@ function armarEnvio(alarmas, enviadas, ahora) {
   const desde = corridaSiguiente(ahora);
   for (const a of alarmas.filter(x => x.activa)) {
     const hasta = new Date(Math.max(ahora, fechaDe(a.dia)));   // la tanda se cuenta desde que empieza
-    if (a.repeticion === "nunca") hasta.setFullYear(9999);
+    if (!seRepite(a)) hasta.setFullYear(9999);
     else if (a.repeticion === "semanal") hasta.setDate(hasta.getDate() + DIAS_SEMANALES);
     else hasta.setFullYear(hasta.getFullYear() + ANIOS_RESTO);
     const avisarDesde = new Date(hasta);
-    avisarDesde.setDate(avisarDesde.getDate() - (a.repeticion === "semanal" ? 30 : 366));
+    avisarDesde.setDate(avisarDesde.getDate() - (a.repeticion === "semanal" ? Math.max(30, 7 * cadaCuantas(a) + 7) : 366));
     for (const f of ocurrencias(a, desde, hasta)) {
       const corrida = new Date(f);
       if (f.getHours() * 60 + f.getMinutes() <= CORRIDA.hora * 60 + CORRIDA.minuto) corrida.setDate(corrida.getDate() - 1);
       (envio[claveDia(corrida)] ||= []).push(item(a, f));
-      if (a.repeticion !== "nunca" && f > avisarDesde) envio[claveDia(corrida)].at(-1).e += AVISO;
+      if (seRepite(a) && f > avisarDesde) envio[claveDia(corrida)].at(-1).e += AVISO;
     }
   }
   return { envio, sobranEnReloj: resta(viejo, nuevo) };
