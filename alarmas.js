@@ -15,7 +15,9 @@ const AVISO = " (abrí Alarmas para renovar)";
 const dos = n => String(n).padStart(2, "0");
 const claveDia = f => `${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}`;
 const partes = dia => dia.split("-").map(Number);
-const etiquetaDe = a => a.etiqueta.trim() || "Alarma";
+// Nombre de las que no tienen etiqueta: distinto de "Alarma", para reconocer en Reloj las que creó esta app.
+const SIN_ETIQUETA = "Alarma App";
+const etiquetaDe = a => a.etiqueta.trim() || SIN_ETIQUETA;
 
 function fechaDe(dia, hora = 0, minuto = 0) {
   const [y, m, d] = partes(dia);
@@ -104,13 +106,22 @@ function resta(xs, ys) {
 
 /**
  * Lo que recibe el atajo "Guardar alarmas":
- *   { "ahora": [...], "2026-12-25": [{h:"08:00", e:"Vuelo"}], ... }
- * "ahora" son las de hoy que todavía no están en Reloj: se comparan con las del
- * envío anterior (`enviadas`), que ya fueron creadas.
+ *   { "borrar": [{e:"Vuelo", horas:8, minutos:0}], "ahora": [...], "2026-12-25": [{h:"08:00", e:"Vuelo"}], ... }
+ * El atajo primero borra de Reloj las de "borrar" y después crea las de "ahora".
+ * Las dos salen de comparar con el envío anterior (`enviadas`), que ya está en Reloj.
+ * Con `rehacer` se borran y se vuelven a crear todas las de hoy.
  */
-function armarEnvio(alarmas, enviadas, ahora) {
+function armarEnvio(alarmas, enviadas, ahora, rehacer = false) {
   const nuevo = antesDeLaCorrida(alarmas, ahora), viejo = antesDeLaCorrida(enviadas, ahora);
-  const envio = { ahora: resta(nuevo, viejo) };
+  const clave = x => JSON.stringify(x);
+  const fuera = new Map((rehacer ? [...viejo, ...nuevo] : resta(viejo, nuevo)).map(x => [clave(x), x]));
+  // El atajo borra todas las que coinciden: si quedaba otra igual, hay que crearla de nuevo.
+  const crear = [...resta(nuevo, viejo).filter(x => !fuera.has(clave(x))), ...nuevo.filter(x => fuera.has(clave(x)))];
+  const borrar = [...fuera.values()].map(x => {
+    const [horas, minutos] = x.h.split(":").map(Number);
+    return { e: x.e, horas, minutos };
+  });
+  const envio = { borrar, ahora: crear };
   const desde = corridaSiguiente(ahora);
   for (const a of alarmas.filter(x => x.activa)) {
     const hasta = new Date(Math.max(ahora, fechaDe(a.dia)));   // la tanda se cuenta desde que empieza
@@ -126,5 +137,5 @@ function armarEnvio(alarmas, enviadas, ahora) {
       if (seRepite(a) && f > avisarDesde) envio[claveDia(corrida)].at(-1).e += AVISO;
     }
   }
-  return { envio, sobranEnReloj: resta(viejo, nuevo) };
+  return envio;
 }

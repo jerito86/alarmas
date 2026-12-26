@@ -119,7 +119,7 @@ h1 { font-size:34px; font-weight:700; letter-spacing:.3px; padding:4px 16px 8px;
     <div class="grupo">
       <label class="celda" id="filaFecha"><span id="nombreFecha">Fecha</span><input type="date" id="fecha" required></label>
       <button class="celda" id="irRepetir"><span>Repetir</span><span class="valor" id="valorRepetir"></span><span class="flecha">›</span></button>
-      <label class="celda"><span>Etiqueta</span><input type="text" id="etiqueta" placeholder="Alarma" maxlength="80" enterkeyhint="done" autocomplete="off"></label>
+      <label class="celda"><span>Etiqueta</span><input type="text" id="etiqueta" placeholder="Alarma App" maxlength="80" enterkeyhint="done" autocomplete="off"></label>
     </div>
     <p class="pie" id="pie"></p>
     <div class="grupo" id="grupoEliminar"><button class="celda eliminar" id="eliminar">Eliminar alarma</button></div>
@@ -290,7 +290,7 @@ function pintar() {
     const quitar = nodo("button", "quitar"); quitar.append(nodo("i"));
     quitar.setAttribute("aria-label", "Eliminar " + etiquetaDe(a));
     quitar.tabIndex = editando ? 0 : -1;
-    quitar.onclick = () => { alarmas = alarmas.filter(x => x !== a); cambio(); };
+    quitar.onclick = () => { if (borrar(a) && !editando) enviar(); };
     const datos = nodo("button", "datos");
     const [h, sufijo] = textoHora(a.hora, a.minuto);
     const hora = nodo("div", "hora", h);
@@ -313,6 +313,7 @@ function pintar() {
         a.activa = !a.activa;
         if (a.activa && !proxima(a, new Date())) a.dia = diaAutomatico(a.hora, a.minuto, new Date());
         cambio();
+        enviar();
       };
       fila.append(s);
     }
@@ -335,7 +336,16 @@ function cambio() {
   pintar();
 }
 
-$("editar").onclick = () => { editando = !editando; pintar(); };
+/** Devuelve si hay que avisarle al iPhone: una que estaba apagada no está en ningún lado. */
+function borrar(a) {
+  const avisar = a.activa || enviadas.some(x => x.id === a.id && x.activa);
+  alarmas = alarmas.filter(x => x !== a);
+  if (avisar) cambio(); else { escribir("alarmas", alarmas); pintar(); }
+  return avisar;
+}
+
+// Al borrar varias desde Editar, se avisa una sola vez, con OK.
+$("editar").onclick = () => { editando = !editando; pintar(); if (!editando && pendiente) enviar(); };
 $("agregar").onclick = () => abrirEditor(null);
 
 // ---------- Envío a Atajos ----------
@@ -343,8 +353,8 @@ const irA = window.irA || (url => { location.href = url; });
 const enlaceAtajo = envio => "shortcuts://run-shortcut?name=" + encodeURIComponent("Guardar alarmas") +
   "&input=text&text=" + encodeURIComponent(JSON.stringify(envio));
 
-function enviar(yaCreadas = enviadas) {
-  const { envio, sobranEnReloj } = armarEnvio(alarmas, yaCreadas, new Date());
+function enviar(rehacer = false) {
+  const envio = armarEnvio(alarmas, enviadas, new Date(), rehacer);
   const copia = JSON.parse(JSON.stringify(alarmas));
   // Solo se da por enviado si el iPhone realmente pasó a la app Atajos.
   const alSalir = () => {
@@ -353,7 +363,6 @@ function enviar(yaCreadas = enviadas) {
     escribir("enviadas", enviadas = copia);
     escribir("fechaEnvio", fechaEnvio = Date.now());
     escribir("pendiente", pendiente = false);
-    if (sobranEnReloj.length) escribir("sobran", sobranEnReloj);
     pintar();
   };
   document.addEventListener("visibilitychange", alSalir);
@@ -361,25 +370,18 @@ function enviar(yaCreadas = enviadas) {
   irA(enlaceAtajo(envio));
 }
 $("aplicar").onclick = () => enviar();
-// Reparar: también vuelve a crear las de hoy, aunque alguna quede repetida en Reloj.
-$("reenviar").onclick = () => enviar([]);
+// Reparar: borra y vuelve a crear también las de hoy.
+$("reenviar").onclick = () => enviar(true);
 $("probar").onclick = () => {
-  const { envio } = armarEnvio(alarmas, enviadas, new Date());
+  const envio = armarEnvio(alarmas, enviadas, new Date());
   const f = new Date(Date.now() + 5 * 6e4);
   // Va junto con las alarmas de verdad para no pisar el archivo con una lista vacía.
+  envio.borrar = [];
   envio.ahora = [{ h: `${dos(f.getHours())}:${dos(f.getMinutes())}`, e: "Prueba" }];
   irA(enlaceAtajo(envio));
 };
 
-function alVolver() {
-  pintar();
-  const sobran = leer("sobran", []);
-  if (!sobran.length) return;
-  localStorage.removeItem("sobran");
-  const lista = sobran.map(s => `${textoHora(...s.h.split(":").map(Number)).join(" ").trim()} (${s.e})`).join(", ");
-  setTimeout(() => alert(`Hoy ya estaba en la app Reloj: ${lista}. Apagala también ahí, o va a sonar igual.`), 300);
-}
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") alVolver(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pintar(); });
 
 // ---------- Hojas ----------
 const abrir = id => $(id).classList.add("abierta");
@@ -634,7 +636,7 @@ $("guardar").onclick = () => {
   cerrar("editor");
   enviar();
 };
-$("eliminar").onclick = () => { alarmas = alarmas.filter(x => x !== original); cambio(); cerrar("editor"); };
+$("eliminar").onclick = () => { editando = false; const avisar = borrar(original); cerrar("editor"); if (avisar) enviar(); };
 
 function opcion(texto, elegida, tocar) {
   const n = nodo("button", "celda");
@@ -718,7 +720,7 @@ $("irRepetir").onclick = () => { pintarRepetir(); abrir("repetir"); };
 const enIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
 if (enIPhone && !navigator.standalone) abrir("instalar");
 pintarFormato();
-alVolver();
+pintar();
 setInterval(() => { if (!document.hidden) pintar(); }, 30000);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
 </script>
